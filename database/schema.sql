@@ -10,18 +10,3 @@ CREATE TABLE IF NOT EXISTS weather_queries (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
-SHOW TABLES;
-
-INSERT INTO weather_queries (
-    city,
-    temperature,
-    weather_condition,
-    recommended_clothes
-) VALUES (
-    'Bogota',
-    12.50,
-    'Rain',
-    'Usa chaqueta impermeable, pantalon largo y botas.'
-);
-
-SELECT * FROM weather_queries;
