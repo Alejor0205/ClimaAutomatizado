@@ -5,7 +5,6 @@ import com.weather.outfit_assistant.dto.WeatherResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -55,15 +54,17 @@ public class WeatherService {
         HttpEntity<WeatherRequest> entity = new HttpEntity<>(request, headers);
 
         try {
-            ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
+            ResponseEntity<Object> response = restTemplate.exchange(
                     n8nUrl,
                     HttpMethod.POST,
                     entity,
-                    new ParameterizedTypeReference<Map<String, Object>>() {
-                    }
+                    Object.class
             );
 
-            Map<String, Object> body = response.getBody();
+            Object rawBody = response.getBody();
+            log.info("n8n raw response for city='{}': {}", request.getCity(), rawBody);
+
+            Map<String, Object> body = extractPayloadMap(rawBody);
             if (body == null) {
                 return buildErrorResponse(
                         request,
@@ -84,6 +85,7 @@ public class WeatherService {
             result.setTimestamp(asString(body.get("timestamp")));
             result.setGeneratedBy(asString(body.get("generatedBy")));
 
+            log.info("Mapped payload fields for city='{}': {}", request.getCity(), body);
             return result;
         } catch (HttpClientErrorException.NotFound ex) {
             log.warn("Webhook de n8n no registrado en {}. Detalle: {}", n8nUrl, ex.getMessage());
@@ -144,6 +146,44 @@ public class WeatherService {
 
     private String asString(Object value) {
         return value != null ? String.valueOf(value) : null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> extractPayloadMap(Object rawBody) {
+        if (rawBody == null) {
+            return null;
+        }
+
+        if (rawBody instanceof Map<?, ?> directMap) {
+            if (directMap.containsKey("data")) {
+                Object dataNode = directMap.get("data");
+                if (dataNode instanceof Map<?, ?> dataMap) {
+                    return (Map<String, Object>) dataMap;
+                }
+                if (dataNode instanceof List<?> dataList) {
+                    return firstMapFromList(dataList);
+                }
+            }
+            return (Map<String, Object>) directMap;
+        }
+
+        if (rawBody instanceof List<?> rawList) {
+            return firstMapFromList(rawList);
+        }
+
+        return null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> firstMapFromList(List<?> values) {
+        if (values.isEmpty()) {
+            return null;
+        }
+        Object first = values.get(0);
+        if (first instanceof Map<?, ?> mapValue) {
+            return (Map<String, Object>) mapValue;
+        }
+        return null;
     }
 
     private Double asDouble(Object value) {

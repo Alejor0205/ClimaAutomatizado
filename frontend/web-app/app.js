@@ -1,4 +1,4 @@
-async function getRecommendation() {
+﻿async function getRecommendation() {
   const city = document.getElementById("cityInput").value.trim();
   const resultDiv = document.getElementById("result");
 
@@ -24,7 +24,16 @@ async function getRecommendation() {
       throw new Error(`Error HTTP: ${response.status}`);
     }
 
-    const data = await response.json();
+    const rawData = await response.json();
+    console.log("Backend raw JSON:", rawData);
+
+    const data = normalizePayload(rawData);
+    console.log("Frontend normalized payload:", data);
+
+    if (!data || typeof data !== "object") {
+      throw new Error("Estructura JSON no valida desde backend");
+    }
+
     const tips = Array.isArray(data.extraTips) ? data.extraTips : [];
 
     const tipsHtml = tips.length
@@ -32,7 +41,7 @@ async function getRecommendation() {
       : "<p>Sin consejos adicionales.</p>";
 
     const temperatureText = data.temperature !== null && data.temperature !== undefined
-      ? `${Number(data.temperature).toFixed(1)} �C`
+      ? `${Number(data.temperature).toFixed(1)} °C`
       : "No disponible";
 
     const windSpeedText = data.windSpeed !== null && data.windSpeed !== undefined
@@ -66,4 +75,21 @@ function escapeHtml(value) {
     .replace(/>/g, "&gt;")
     .replace(/\"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+function normalizePayload(payload) {
+  if (Array.isArray(payload)) {
+    return payload.length > 0 ? payload[0] : null;
+  }
+
+  if (payload && typeof payload === "object" && payload.data) {
+    if (Array.isArray(payload.data)) {
+      return payload.data.length > 0 ? payload.data[0] : null;
+    }
+    if (typeof payload.data === "object") {
+      return payload.data;
+    }
+  }
+
+  return payload;
 }
