@@ -19,6 +19,8 @@ import org.springframework.web.client.RestTemplate;
 
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 @Service
@@ -38,6 +40,15 @@ public class WeatherService {
     }
 
     public WeatherResponse getRecommendation(WeatherRequest request) {
+        if (request == null || request.getCity() == null || request.getCity().trim().isEmpty()) {
+            WeatherResponse invalidRequest = buildErrorResponse(
+                    request,
+                    "La ciudad es obligatoria para generar una recomendacion."
+            );
+            invalidRequest.setCondition("INVALID_REQUEST");
+            return invalidRequest;
+        }
+
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
 
@@ -61,15 +72,17 @@ public class WeatherService {
             }
 
             WeatherResponse result = new WeatherResponse();
-            result.setCity((String) body.get("city"));
-
-            Object temperatureObj = body.get("temperature");
-            if (temperatureObj instanceof Number) {
-                result.setTemperature(((Number) temperatureObj).doubleValue());
-            }
-
-            result.setCondition((String) body.get("condition"));
-            result.setRecommendation((String) body.get("recommendation"));
+            result.setCity(asString(body.get("city")));
+            result.setTemperature(asDouble(body.get("temperature")));
+            result.setCondition(asString(body.get("condition")));
+            result.setWindSpeed(asDouble(body.get("windSpeed")));
+            result.setBaseRecommendation(asString(body.get("baseRecommendation")));
+            result.setAiMessage(asString(body.get("aiMessage")));
+            result.setStyleSummary(asString(body.get("styleSummary")));
+            result.setExtraTips(asStringList(body.get("extraTips")));
+            result.setSource(asString(body.get("source")));
+            result.setTimestamp(asString(body.get("timestamp")));
+            result.setGeneratedBy(asString(body.get("generatedBy")));
 
             return result;
         } catch (HttpClientErrorException.NotFound ex) {
@@ -118,8 +131,46 @@ public class WeatherService {
         response.setCity(request != null ? request.getCity() : null);
         response.setTemperature(null);
         response.setCondition("UNAVAILABLE");
-        response.setRecommendation(recommendationMessage);
+        response.setWindSpeed(null);
+        response.setBaseRecommendation(recommendationMessage);
+        response.setAiMessage(recommendationMessage);
+        response.setStyleSummary("No disponible por error de integracion.");
+        response.setExtraTips(List.of());
+        response.setSource("backend-fallback");
+        response.setTimestamp(null);
+        response.setGeneratedBy("error-handler");
         return response;
+    }
+
+    private String asString(Object value) {
+        return value != null ? String.valueOf(value) : null;
+    }
+
+    private Double asDouble(Object value) {
+        if (value instanceof Number number) {
+            return number.doubleValue();
+        }
+        if (value instanceof String text) {
+            try {
+                return Double.parseDouble(text.trim());
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private List<String> asStringList(Object value) {
+        if (value instanceof List<?> listValue) {
+            List<String> output = new ArrayList<>();
+            for (Object item : listValue) {
+                if (item != null) {
+                    output.add(String.valueOf(item));
+                }
+            }
+            return output;
+        }
+        return List.of();
     }
 
     private boolean isTimeout(Throwable throwable) {
