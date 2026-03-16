@@ -1,4 +1,4 @@
-package com.weather.outfit_assistant.service;
+﻿package com.weather.outfit_assistant.service;
 
 import com.weather.outfit_assistant.dto.WeatherRequest;
 import com.weather.outfit_assistant.dto.WeatherResponse;
@@ -10,6 +10,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.ResourceAccessException;
@@ -18,24 +19,39 @@ import org.springframework.web.client.RestTemplate;
 
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
+import java.sql.Timestamp;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class WeatherService {
 
     private static final Logger log = LoggerFactory.getLogger(WeatherService.class);
+    private static final DateTimeFormatter DB_TIMESTAMP_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final Pattern JSON_ARRAY_STRING_ITEM_PATTERN = Pattern.compile("\\\"((?:\\\\.|[^\\\"\\\\])*)\\\"");
 
     private final RestTemplate restTemplate;
+    private final JdbcTemplate jdbcTemplate;
     private final String n8nUrl;
+    private final int responsePollAttempts;
+    private final long responsePollDelayMs;
 
     public WeatherService(
             RestTemplate restTemplate,
-            @Value("${n8n.webhook.weather-recommendation-url:http://localhost:5678/webhook/weather-recommendation}") String n8nUrl
+            JdbcTemplate jdbcTemplate,
+            @Value("${n8n.webhook.weather-recommendation-url:http://localhost:5678/webhook/weather-recommendation}") String n8nUrl,
+            @Value("${n8n.response-poll-attempts:4}") int responsePollAttempts,
+            @Value("${n8n.response-poll-delay-ms:1200}") long responsePollDelayMs
     ) {
         this.restTemplate = restTemplate;
+        this.jdbcTemplate = jdbcTemplate;
         this.n8nUrl = n8nUrl;
+        this.responsePollAttempts = Math.max(responsePollAttempts, 1);
+        this.responsePollDelayMs = Math.max(responsePollDelayMs, 0L);
     }
 
     public WeatherResponse getRecommendation(WeatherRequest request) {
@@ -64,29 +80,30 @@ public class WeatherService {
             Object rawBody = response.getBody();
             log.info("n8n raw response for city='{}': {}", request.getCity(), rawBody);
 
-            Map<String, Object> body = extractPayloadMap(rawBody);
-            if (body == null) {
-                return buildErrorResponse(
-                        request,
-                        "El servicio de recomendaciones respondio vacio. Intenta nuevamente en unos segundos."
-                );
+            Map<String, Object> payload = extractPayloadMap(rawBody);
+            log.info("n8n extracted payload for city='{}': {}", request.getCity(), payload);
+
+            if (hasRequiredContractFields(payload)) {
+                return mapPayloadToResponse(payload, request.getCity());
             }
 
-            WeatherResponse result = new WeatherResponse();
-            result.setCity(asString(body.get("city")));
-            result.setTemperature(asDouble(body.get("temperature")));
-            result.setCondition(asString(body.get("condition")));
-            result.setWindSpeed(asDouble(body.get("windSpeed")));
-            result.setBaseRecommendation(asString(body.get("baseRecommendation")));
-            result.setAiMessage(asString(body.get("aiMessage")));
-            result.setStyleSummary(asString(body.get("styleSummary")));
-            result.setExtraTips(asStringList(body.get("extraTips")));
-            result.setSource(asString(body.get("source")));
-            result.setTimestamp(asString(body.get("timestamp")));
-            result.setGeneratedBy(asString(body.get("generatedBy")));
+            WeatherResponse dbResponse = waitAndLoadLatestRecommendation(request.getCity());
+            if (dbResponse != null) {
+                log.info("Using DB fallback response for city='{}' after n8n ACK/partial payload.", request.getCity());
+                return dbResponse;
+            }
 
-            log.info("Mapped payload fields for city='{}': {}", request.getCity(), body);
-            return result;
+            if (payload != null && !payload.isEmpty()) {
+                WeatherResponse partial = mapPayloadToResponse(payload, request.getCity());
+                if (partial.getCity() != null || partial.getAiMessage() != null || partial.getBaseRecommendation() != null) {
+                    return partial;
+                }
+            }
+
+            return buildErrorResponse(
+                    request,
+                    "El servicio de recomendaciones no devolvio datos completos. Verifica el flujo de n8n."
+            );
         } catch (HttpClientErrorException.NotFound ex) {
             log.warn("Webhook de n8n no registrado en {}. Detalle: {}", n8nUrl, ex.getMessage());
             return buildErrorResponse(
@@ -102,6 +119,11 @@ public class WeatherService {
         } catch (ResourceAccessException ex) {
             if (isTimeout(ex)) {
                 log.warn("Timeout al llamar al webhook de n8n en {}", n8nUrl);
+                WeatherResponse dbResponse = waitAndLoadLatestRecommendation(request.getCity());
+                if (dbResponse != null) {
+                    log.info("Using DB fallback response for city='{}' after timeout.", request.getCity());
+                    return dbResponse;
+                }
                 return buildErrorResponse(
                         request,
                         "La recomendacion esta tardando mas de lo esperado (timeout). Intenta nuevamente."
@@ -128,6 +150,22 @@ public class WeatherService {
         }
     }
 
+    private WeatherResponse mapPayloadToResponse(Map<String, Object> payload, String requestedCity) {
+        WeatherResponse result = new WeatherResponse();
+        result.setCity(firstNonBlank(asString(payload.get("city")), requestedCity));
+        result.setTemperature(asDouble(payload.get("temperature")));
+        result.setCondition(asString(payload.get("condition")));
+        result.setWindSpeed(asDouble(payload.get("windSpeed")));
+        result.setBaseRecommendation(asString(payload.get("baseRecommendation")));
+        result.setAiMessage(asString(payload.get("aiMessage")));
+        result.setStyleSummary(asString(payload.get("styleSummary")));
+        result.setExtraTips(asStringList(payload.get("extraTips")));
+        result.setSource(asString(payload.get("source")));
+        result.setTimestamp(asString(payload.get("timestamp")));
+        result.setGeneratedBy(asString(payload.get("generatedBy")));
+        return result;
+    }
+
     private WeatherResponse buildErrorResponse(WeatherRequest request, String recommendationMessage) {
         WeatherResponse response = new WeatherResponse();
         response.setCity(request != null ? request.getCity() : null);
@@ -150,40 +188,80 @@ public class WeatherService {
 
     @SuppressWarnings("unchecked")
     private Map<String, Object> extractPayloadMap(Object rawBody) {
-        if (rawBody == null) {
+        Object unwrapped = unwrapPayloadNode(rawBody);
+        if (unwrapped instanceof Map<?, ?> mapValue) {
+            return (Map<String, Object>) mapValue;
+        }
+        return null;
+    }
+
+    private Object unwrapPayloadNode(Object node) {
+        if (node == null) {
             return null;
         }
 
-        if (rawBody instanceof Map<?, ?> directMap) {
-            if (directMap.containsKey("data")) {
-                Object dataNode = directMap.get("data");
-                if (dataNode instanceof Map<?, ?> dataMap) {
-                    return (Map<String, Object>) dataMap;
-                }
-                if (dataNode instanceof List<?> dataList) {
-                    return firstMapFromList(dataList);
-                }
+        if (node instanceof List<?> listNode) {
+            if (listNode.isEmpty()) {
+                return null;
             }
-            return (Map<String, Object>) directMap;
+            return unwrapPayloadNode(listNode.get(0));
         }
 
-        if (rawBody instanceof List<?> rawList) {
-            return firstMapFromList(rawList);
+        if (node instanceof Map<?, ?> mapNode) {
+            if (looksLikeContractMap(mapNode)) {
+                return mapNode;
+            }
+
+            List<String> nestingKeys = List.of("data", "payload", "result", "output", "response", "item");
+            for (String key : nestingKeys) {
+                if (mapNode.containsKey(key)) {
+                    Object nested = unwrapPayloadNode(mapNode.get(key));
+                    if (nested != null) {
+                        return nested;
+                    }
+                }
+            }
+
+            return mapNode;
         }
 
         return null;
     }
 
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> firstMapFromList(List<?> values) {
-        if (values.isEmpty()) {
-            return null;
+    private boolean looksLikeContractMap(Map<?, ?> mapNode) {
+        return mapNode.containsKey("city")
+                || mapNode.containsKey("aiMessage")
+                || mapNode.containsKey("baseRecommendation")
+                || mapNode.containsKey("styleSummary")
+                || mapNode.containsKey("extraTips");
+    }
+
+    private boolean hasRequiredContractFields(Map<String, Object> payload) {
+        if (payload == null || payload.isEmpty()) {
+            return false;
         }
-        Object first = values.get(0);
-        if (first instanceof Map<?, ?> mapValue) {
-            return (Map<String, Object>) mapValue;
+
+        return isNotBlank(payload.get("city"))
+                && payload.containsKey("temperature")
+                && isNotBlank(payload.get("condition"))
+                && payload.containsKey("windSpeed")
+                && isNotBlank(payload.get("baseRecommendation"))
+                && isNotBlank(payload.get("aiMessage"))
+                && isNotBlank(payload.get("styleSummary"))
+                && payload.containsKey("extraTips")
+                && isNotBlank(payload.get("source"))
+                && isNotBlank(payload.get("timestamp"))
+                && isNotBlank(payload.get("generatedBy"));
+    }
+
+    private boolean isNotBlank(Object value) {
+        if (value == null) {
+            return false;
         }
-        return null;
+        if (value instanceof String text) {
+            return !text.trim().isEmpty();
+        }
+        return true;
     }
 
     private Double asDouble(Object value) {
@@ -210,7 +288,105 @@ public class WeatherService {
             }
             return output;
         }
+
+        if (value instanceof String textValue) {
+            return parseJsonArrayString(textValue);
+        }
+
         return List.of();
+    }
+
+    private List<String> parseJsonArrayString(String jsonArrayText) {
+        String normalized = jsonArrayText == null ? "" : jsonArrayText.trim();
+        if (!normalized.startsWith("[") || !normalized.endsWith("]")) {
+            return List.of();
+        }
+
+        List<String> output = new ArrayList<>();
+        Matcher matcher = JSON_ARRAY_STRING_ITEM_PATTERN.matcher(normalized);
+        while (matcher.find()) {
+            String decoded = matcher.group(1)
+                    .replace("\\\"", "\"")
+                    .replace("\\\\", "\\")
+                    .replace("\\n", "\n")
+                    .replace("\\t", "\t");
+            output.add(decoded);
+        }
+        return output;
+    }
+
+    private WeatherResponse waitAndLoadLatestRecommendation(String city) {
+        if (city == null || city.trim().isEmpty()) {
+            return null;
+        }
+
+        for (int attempt = 1; attempt <= responsePollAttempts; attempt++) {
+            WeatherResponse current = loadLatestRecommendationFromDatabase(city);
+            if (current != null) {
+                return current;
+            }
+
+            if (attempt < responsePollAttempts && responsePollDelayMs > 0) {
+                try {
+                    Thread.sleep(responsePollDelayMs);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return null;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private WeatherResponse loadLatestRecommendationFromDatabase(String city) {
+        String sql = """
+                SELECT city,
+                       temperature,
+                       weather_condition,
+                       wind_speed,
+                       base_recommendation,
+                       ai_message,
+                       style_summary,
+                       extra_tips,
+                       source,
+                       generated_by,
+                       weather_timestamp
+                FROM weather_queries
+                WHERE LOWER(city) = LOWER(?)
+                ORDER BY COALESCE(weather_timestamp, created_at) DESC, id DESC
+                LIMIT 1
+                """;
+
+        List<WeatherResponse> rows = jdbcTemplate.query(sql, (rs, rowNum) -> {
+            WeatherResponse response = new WeatherResponse();
+            response.setCity(rs.getString("city"));
+            response.setTemperature(rs.getObject("temperature") != null ? rs.getDouble("temperature") : null);
+            response.setCondition(rs.getString("weather_condition"));
+            response.setWindSpeed(rs.getObject("wind_speed") != null ? rs.getDouble("wind_speed") : null);
+            response.setBaseRecommendation(rs.getString("base_recommendation"));
+            response.setAiMessage(rs.getString("ai_message"));
+            response.setStyleSummary(rs.getString("style_summary"));
+            response.setExtraTips(asStringList(rs.getString("extra_tips")));
+            response.setSource(rs.getString("source"));
+            response.setGeneratedBy(rs.getString("generated_by"));
+
+            Timestamp weatherTimestamp = rs.getTimestamp("weather_timestamp");
+            response.setTimestamp(weatherTimestamp != null
+                    ? weatherTimestamp.toLocalDateTime().format(DB_TIMESTAMP_FORMAT)
+                    : null);
+
+            return response;
+        }, city);
+
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private String firstNonBlank(String preferred, String fallback) {
+        if (preferred != null && !preferred.trim().isEmpty()) {
+            return preferred;
+        }
+        return fallback;
     }
 
     private boolean isTimeout(Throwable throwable) {
@@ -235,3 +411,4 @@ public class WeatherService {
         return false;
     }
 }
+

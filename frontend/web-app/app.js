@@ -1,4 +1,6 @@
-﻿async function getRecommendation() {
+﻿const BACKEND_BASE_URL = window.BACKEND_BASE_URL || "http://localhost:8081";
+
+async function getRecommendation() {
   const city = document.getElementById("cityInput").value.trim();
   const resultDiv = document.getElementById("result");
 
@@ -10,14 +12,12 @@
   }
 
   try {
-    const response = await fetch("http://localhost:8080/api/weather/recommendation", {
+    const response = await fetch(`${BACKEND_BASE_URL}/api/weather/recommendation`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({
-        city: city
-      })
+      body: JSON.stringify({ city })
     });
 
     if (!response.ok) {
@@ -35,18 +35,12 @@
     }
 
     const tips = Array.isArray(data.extraTips) ? data.extraTips : [];
-
     const tipsHtml = tips.length
       ? `<ul>${tips.map((tip) => `<li>${escapeHtml(String(tip))}</li>`).join("")}</ul>`
       : "<p>Sin consejos adicionales.</p>";
 
-    const temperatureText = data.temperature !== null && data.temperature !== undefined
-      ? `${Number(data.temperature).toFixed(1)} °C`
-      : "No disponible";
-
-    const windSpeedText = data.windSpeed !== null && data.windSpeed !== undefined
-      ? `${Number(data.windSpeed).toFixed(1)} m/s`
-      : "No disponible";
+    const temperatureText = formatNumber(data.temperature, " °C");
+    const windSpeedText = formatNumber(data.windSpeed, " m/s");
 
     resultDiv.innerHTML = `
       <h3>${escapeHtml(data.city || city)}</h3>
@@ -68,6 +62,14 @@
   }
 }
 
+function formatNumber(value, suffix) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) {
+    return "No disponible";
+  }
+  return `${parsed.toFixed(1)}${suffix}`;
+}
+
 function escapeHtml(value) {
   return value
     .replace(/&/g, "&amp;")
@@ -78,18 +80,23 @@ function escapeHtml(value) {
 }
 
 function normalizePayload(payload) {
-  if (Array.isArray(payload)) {
-    return payload.length > 0 ? payload[0] : null;
+  if (!payload) {
+    return null;
   }
 
-  if (payload && typeof payload === "object" && payload.data) {
-    if (Array.isArray(payload.data)) {
-      return payload.data.length > 0 ? payload.data[0] : null;
-    }
-    if (typeof payload.data === "object") {
-      return payload.data;
+  if (Array.isArray(payload)) {
+    return payload.length > 0 ? normalizePayload(payload[0]) : null;
+  }
+
+  if (typeof payload === "object") {
+    const nestedKeys = ["data", "payload", "result", "output", "response", "item"];
+    for (const key of nestedKeys) {
+      if (Object.prototype.hasOwnProperty.call(payload, key) && payload[key] != null) {
+        return normalizePayload(payload[key]);
+      }
     }
   }
 
   return payload;
 }
+
