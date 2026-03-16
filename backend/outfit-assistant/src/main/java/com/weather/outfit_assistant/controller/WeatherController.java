@@ -22,4 +22,4 @@ public class WeatherController {
         WeatherResponse response = weatherService.getRecommendation(request);
         return ResponseEntity.ok(response);
     }
-}w
+}

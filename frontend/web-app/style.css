@@ -1,0 +1,227 @@
+/* ==============================
+   Fuente moderna
+   ============================== */
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap');
+
+/* ==============================
+   Variables de diseño (paleta clima)
+   ============================== */
+:root {
+  --bg-1: #0f172a;
+  --bg-2: #1d4ed8;
+  --bg-3: #38bdf8;
+  --card-glass: rgba(255, 255, 255, 0.2);
+  --card-border: rgba(255, 255, 255, 0.35);
+  --text-primary: #eaf4ff;
+  --text-secondary: #cfe4ff;
+  --input-bg: rgba(255, 255, 255, 0.72);
+  --input-text: #0b2545;
+  --accent: #2563eb;
+  --accent-hover: #1e40af;
+  --shadow-soft: 0 10px 30px rgba(8, 23, 53, 0.25);
+  --shadow-hover: 0 18px 40px rgba(8, 23, 53, 0.35);
+  --radius-lg: 24px;
+  --radius-md: 14px;
+}
+
+/* ==============================
+   Reset básico
+   ============================== */
+* {
+  box-sizing: border-box;
+}
+
+/* ==============================
+   Fondo dinámico tipo app
+   ============================== */
+body {
+  font-family: 'Poppins', sans-serif;
+  min-height: 100vh;
+  margin: 0;
+  padding: 24px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  color: var(--text-primary);
+  background: linear-gradient(140deg, var(--bg-1) 0%, var(--bg-2) 50%, var(--bg-3) 100%);
+  background-size: 180% 180%;
+  animation: skyShift 14s ease-in-out infinite;
+  position: relative;
+  overflow: hidden;
+}
+
+/* Círculos decorativos para dar profundidad */
+body::before,
+body::after {
+  content: '';
+  position: absolute;
+  width: 320px;
+  height: 320px;
+  border-radius: 50%;
+  filter: blur(40px);
+  opacity: 0.35;
+  z-index: 0;
+}
+
+body::before {
+  background: #93c5fd;
+  top: -80px;
+  left: -80px;
+}
+
+body::after {
+  background: #38bdf8;
+  right: -90px;
+  bottom: -90px;
+}
+
+/* ==============================
+   Título principal
+   ============================== */
+h1 {
+  margin: 0 0 18px;
+  font-size: clamp(1.5rem, 3vw, 2.2rem);
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  color: var(--text-primary);
+  text-shadow: 0 6px 18px rgba(7, 20, 49, 0.25);
+  position: relative;
+  z-index: 1;
+}
+
+/* ==============================
+   Card de clima con glassmorphism
+   ============================== */
+.card {
+  position: relative;
+  z-index: 1;
+  width: min(92vw, 460px);
+  padding: 28px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--card-border);
+  background: var(--card-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--shadow-soft);
+  transition: transform 0.35s ease, box-shadow 0.35s ease, background-color 0.35s ease;
+}
+
+/* Elevación sutil al pasar el mouse */
+.card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-hover);
+}
+
+/* ==============================
+   Input moderno de búsqueda
+   ============================== */
+input {
+  width: 100%;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(37, 99, 235, 0.22);
+  background: var(--input-bg);
+  color: var(--input-text);
+  font-size: 1rem;
+  font-weight: 500;
+  outline: none;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.2s ease;
+}
+
+input::placeholder {
+  color: rgba(11, 37, 69, 0.55);
+}
+
+/* Enfoque accesible y elegante */
+input:focus {
+  border-color: rgba(37, 99, 235, 0.8);
+  box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.22);
+  transform: translateY(-1px);
+}
+
+/* ==============================
+   Botón con hover animado
+   ============================== */
+button {
+  width: 100%;
+  padding: 13px 20px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, #3b82f6 0%, var(--accent) 100%);
+  color: #ffffff;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(30, 64, 175, 0.28);
+  transition: transform 0.25s ease, box-shadow 0.25s ease, filter 0.25s ease, background 0.25s ease;
+}
+
+/* Cambio de color + elevación + animación */
+button:hover {
+  background: linear-gradient(135deg, #2563eb 0%, var(--accent-hover) 100%);
+  transform: translateY(-2px) scale(1.01);
+  box-shadow: 0 14px 26px rgba(30, 64, 175, 0.36);
+  filter: saturate(1.1);
+}
+
+/* Feedback al hacer click */
+button:active {
+  transform: translateY(0) scale(0.99);
+}
+
+/* ==============================
+   Bloque de resultados
+   ============================== */
+#result {
+  margin-top: 20px;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: var(--text-primary);
+  font-size: 1.05rem;
+  line-height: 1.45;
+  min-height: 54px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  transition: background-color 0.3s ease, transform 0.3s ease;
+}
+
+/* Microinteracción cuando hay foco dentro de la tarjeta */
+.card:focus-within #result {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* ==============================
+   Responsive para móviles
+   ============================== */
+@media (max-width: 520px) {
+  body {
+    padding: 16px;
+  }
+
+  .card {
+    padding: 22px 18px;
+    border-radius: 20px;
+  }
+
+  h1 {
+    margin-bottom: 14px;
+  }
+}
+
+/* ==============================
+   Animación de fondo suave
+   ============================== */
+@keyframes skyShift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
