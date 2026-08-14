@@ -1,15 +1,39 @@
 ﻿const BACKEND_BASE_URL = window.BACKEND_BASE_URL || "http://localhost:8081";
 
-async function getRecommendation() {
-  const city = document.getElementById("cityInput").value.trim();
-  const resultDiv = document.getElementById("result");
+const weatherForm = document.getElementById("weatherForm");
+const cityInput = document.getElementById("cityInput");
+const searchButton = document.getElementById("searchButton");
+const statusMessage = document.getElementById("statusMessage");
+const resultCard = document.getElementById("resultCard");
 
-  resultDiv.innerHTML = "<p>Consultando clima...</p>";
+const cityName = document.getElementById("cityName");
+const resultTimestamp = document.getElementById("resultTimestamp");
+const temperatureValue = document.getElementById("temperatureValue");
+const conditionValue = document.getElementById("conditionValue");
+const windValue = document.getElementById("windValue");
+const baseRecommendationText = document.getElementById("baseRecommendationText");
+const aiMessageText = document.getElementById("aiMessageText");
+const styleSummaryText = document.getElementById("styleSummaryText");
+const extraTipsList = document.getElementById("extraTipsList");
+const sourceValue = document.getElementById("sourceValue");
+const generatedByValue = document.getElementById("generatedByValue");
+
+weatherForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await getRecommendation();
+});
+
+async function getRecommendation() {
+  const city = cityInput.value.trim();
 
   if (!city) {
-    resultDiv.innerHTML = "<p style=\"color:#b91c1c;\">Debes ingresar una ciudad.</p>";
+    setStatus("error", "Debes ingresar una ciudad para consultar recomendaciones.");
+    cityInput.focus();
     return;
   }
+
+  setLoadingState(true);
+  setStatus("loading", "Consultando clima y recomendaciones...");
 
   try {
     const response = await fetch(`${BACKEND_BASE_URL}/api/weather/recommendation`, {
@@ -27,39 +51,82 @@ async function getRecommendation() {
     const rawData = await response.json();
     console.log("Backend raw JSON:", rawData);
 
-    const data = normalizePayload(rawData);
-    console.log("Frontend normalized payload:", data);
+    const normalizedData = normalizePayload(rawData);
+    console.log("Frontend normalized payload:", normalizedData);
 
-    if (!data || typeof data !== "object") {
+    if (!normalizedData || typeof normalizedData !== "object") {
       throw new Error("Estructura JSON no valida desde backend");
     }
 
-    const tips = Array.isArray(data.extraTips) ? data.extraTips : [];
-    const tipsHtml = tips.length
-      ? `<ul>${tips.map((tip) => `<li>${escapeHtml(String(tip))}</li>`).join("")}</ul>`
-      : "<p>Sin consejos adicionales.</p>";
-
-    const temperatureText = formatNumber(data.temperature, " °C");
-    const windSpeedText = formatNumber(data.windSpeed, " m/s");
-
-    resultDiv.innerHTML = `
-      <h3>${escapeHtml(data.city || city)}</h3>
-      <p><strong>Temperatura:</strong> ${temperatureText}</p>
-      <p><strong>Condicion:</strong> ${escapeHtml(data.condition || "No disponible")}</p>
-      <p><strong>Viento:</strong> ${windSpeedText}</p>
-      <p><strong>Recomendacion base:</strong> ${escapeHtml(data.baseRecommendation || "No disponible")}</p>
-      <p><strong>Mensaje IA:</strong> ${escapeHtml(data.aiMessage || "No disponible")}</p>
-      <p><strong>Resumen de estilo:</strong> ${escapeHtml(data.styleSummary || "No disponible")}</p>
-      <p><strong>Consejos adicionales:</strong></p>
-      ${tipsHtml}
-      <p><strong>Fuente:</strong> ${escapeHtml(data.source || "No disponible")}</p>
-      <p><strong>Timestamp:</strong> ${escapeHtml(data.timestamp || "No disponible")}</p>
-      <p><strong>Generado por:</strong> ${escapeHtml(data.generatedBy || "No disponible")}</p>
-    `;
+    renderResult(normalizedData, city);
+    setStatus("success", `Resultado actualizado para ${city}.`);
   } catch (error) {
     console.error("Error al consultar la recomendacion:", error);
-    resultDiv.innerHTML = "<p style=\"color:#b91c1c;\">No se pudo obtener la recomendacion. Revisa backend y n8n.</p>";
+    setStatus("error", "No se pudo obtener la recomendacion. Verifica backend y n8n.");
+  } finally {
+    setLoadingState(false);
   }
+}
+
+function renderResult(data, fallbackCity) {
+  const city = safeText(data.city) || fallbackCity;
+  const condition = safeText(data.condition) || "No disponible";
+  const baseRecommendation = safeText(data.baseRecommendation) || "No disponible";
+  const aiMessage = safeText(data.aiMessage) || "No disponible";
+  const styleSummary = safeText(data.styleSummary) || "No disponible";
+  const source = safeText(data.source) || "No disponible";
+  const generatedBy = safeText(data.generatedBy) || "No disponible";
+  const timestamp = safeText(data.timestamp) || "No disponible";
+
+  cityName.textContent = city;
+  resultTimestamp.textContent = `Timestamp: ${timestamp}`;
+  temperatureValue.textContent = formatNumber(data.temperature, " °C");
+  conditionValue.textContent = condition;
+  windValue.textContent = formatNumber(data.windSpeed, " m/s");
+  baseRecommendationText.textContent = baseRecommendation;
+  aiMessageText.textContent = aiMessage;
+  styleSummaryText.textContent = styleSummary;
+  sourceValue.textContent = source;
+  generatedByValue.textContent = generatedBy;
+
+  renderTips(data.extraTips);
+  resultCard.classList.remove("is-hidden");
+}
+
+function renderTips(extraTips) {
+  const tips = Array.isArray(extraTips)
+    ? extraTips.map((item) => safeText(item)).filter((item) => item.length > 0)
+    : [];
+
+  extraTipsList.innerHTML = "";
+
+  if (tips.length === 0) {
+    const item = document.createElement("li");
+    item.className = "tip-item muted";
+    item.textContent = "Sin consejos adicionales.";
+    extraTipsList.appendChild(item);
+    return;
+  }
+
+  tips.forEach((tip) => {
+    const item = document.createElement("li");
+    item.className = "tip-item";
+    item.textContent = tip;
+    extraTipsList.appendChild(item);
+  });
+}
+
+function setLoadingState(isLoading) {
+  searchButton.disabled = isLoading;
+  searchButton.textContent = isLoading ? "Consultando..." : "Consultar";
+}
+
+function setStatus(type, message) {
+  statusMessage.className = "status-message";
+  if (type) {
+    statusMessage.classList.add(type);
+  }
+  statusMessage.textContent = message;
 }
 
 function formatNumber(value, suffix) {
@@ -70,13 +137,11 @@ function formatNumber(value, suffix) {
   return `${parsed.toFixed(1)}${suffix}`;
 }
 
-function escapeHtml(value) {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/\"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+function safeText(value) {
+  if (value === null || value === undefined) {
+    return "";
+  }
+  return String(value).trim();
 }
 
 function normalizePayload(payload) {
@@ -99,4 +164,3 @@ function normalizePayload(payload) {
 
   return payload;
 }
-

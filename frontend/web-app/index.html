@@ -1,26 +1,81 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
 <head>
-<meta charset="UTF-8">
-<title>Asistente de Vestimenta</title>
-<link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Asistente de Vestimenta por Clima</title>
+  <link rel="stylesheet" href="styles.css">
 </head>
-
 <body>
+  <main class="app-shell">
+    <header class="hero">
+      <p class="hero-kicker">Asistente Alejo</p>
+      <h1>Recomendaciones de vestimenta por ciudad</h1>
+      <p class="hero-subtitle">Consulta el clima y recibe una recomendacion clara, consejos utiles y un resumen de estilo.</p>
+    </header>
 
-<h1>Asistente de vestimenta por clima</h1>
+    <section class="search-panel" aria-labelledby="searchTitle">
+      <h2 id="searchTitle">Buscar ciudad</h2>
+      <form id="weatherForm" class="search-form" novalidate>
+        <label for="cityInput">Ciudad</label>
+        <div class="search-row">
+          <input id="cityInput" name="city" type="text" placeholder="Ejemplo: Bucaramanga" autocomplete="address-level2" required>
+          <button id="searchButton" type="submit">Consultar</button>
+        </div>
+      </form>
+      <p id="statusMessage" class="status-message" role="status" aria-live="polite">Ingresa una ciudad para ver recomendaciones.</p>
+    </section>
 
-<div class="card">
+    <section id="resultCard" class="result-card is-hidden" aria-live="polite">
+      <header class="result-header">
+        <h2 id="cityName">Ciudad</h2>
+        <p id="resultTimestamp" class="timestamp">Timestamp: No disponible</p>
+      </header>
 
-<input type="text" id="cityInput" placeholder="Escribe una ciudad">
+      <div class="metrics-grid">
+        <article class="metric-card">
+          <h3>Temperatura</h3>
+          <p id="temperatureValue">No disponible</p>
+        </article>
+        <article class="metric-card">
+          <h3>Condicion</h3>
+          <p id="conditionValue">No disponible</p>
+        </article>
+        <article class="metric-card">
+          <h3>Viento</h3>
+          <p id="windValue">No disponible</p>
+        </article>
+      </div>
 
-<button onclick="getRecommendation()">Consultar clima</button>
+      <section class="content-block">
+        <h3>Recomendacion base</h3>
+        <p id="baseRecommendationText">No disponible</p>
+      </section>
 
-<div id="result"></div>
+      <section class="content-block">
+        <h3>Mensaje Recomendado</h3>
+        <p id="aiMessageText">No disponible</p>
+      </section>
 
-</div>
+      <section class="content-block">
+        <h3>Resumen de estilo</h3>
+        <p id="styleSummaryText">No disponible</p>
+      </section>
 
-<script src="app.js"></script>
+      <section class="content-block">
+        <h3>Consejos adicionales</h3>
+        <ul id="extraTipsList" class="tips-list">
+          <li class="tip-item muted">Sin consejos adicionales.</li>
+        </ul>
+      </section>
 
+      <footer class="result-footer">
+        <p><strong>Fuente:</strong> <span id="sourceValue">No disponible</span></p>
+        <p><strong>Generado por:</strong> <span id="generatedByValue">No disponible</span></p>
+      </footer>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
 </body>
 </html>
